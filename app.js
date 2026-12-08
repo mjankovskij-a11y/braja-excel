@@ -345,21 +345,27 @@
               var F = String(vals[j][cM] || '').trim(), G = String(vals[j][cI] || '').trim(), J = cJ >= 0 ? String(vals[j][cJ] || '').trim() : '';
               var plates = clean(F).split(/[\/,;\s]+/).filter(function (p) { return key(p).length >= 5; });
               if (!plates.length) continue;
-              var job = null;
+              var here = [];
+              var nameOk = G && /[a-ząčęėįšųūž]/.test(G) && !/stabdomas|privezti|mokinys/i.test(G);
               if (plates.length > 1 && /->/.test(J)) {
+                // "MFA495/NDV718" + "NDV718 -> Ruziev Sokhibjon -> MFA495": Ruziev takes MFA495 (the "perseda" cell),
+                // the leaving driver in G takes the truck the change starts from (NDV718)
                 var parts = J.split(/\s*->\s*/).map(function (x) { return x.trim(); }).filter(Boolean);
-                // "NIL310 -> Remizau Aliaksei (67442136) -> NHH269 / ZY850 ( ABC )": NHH269 and Remizau Aliaksei
                 var truck = firstPlate(parts[parts.length - 1]), drv = clean(parts.slice(1, -1).join(' '));
-                if (key(truck).length >= 5 && drv) job = { col: colL(c0 + cJ), truck: truck, driver: drv };
-              } else if (G && /[a-ząčęėįšųūž]/.test(G) && !/stabdomas|privezti|mokinys/i.test(G)) {
-                job = { col: colL(c0 + cI), truck: plates[plates.length - 1], driver: clean(G) };
+                if (key(truck).length >= 5 && drv) here.push({ col: colL(c0 + cJ), truck: truck, driver: drv });
+                var from = firstPlate(parts[0]);
+                if (key(from).length < 5 || key(from) === key(truck)) from = plates.filter(function (p) { return key(p) !== key(truck); })[0] || '';
+                if (nameOk && from) here.push({ col: colL(c0 + cI), truck: from, driver: clean(G) });
+              } else if (nameOk) {
+                here.push({ col: colL(c0 + cI), truck: plates[plates.length - 1], driver: clean(G) });
               }
-              if (!job) continue;
-              var R = r0 + j + 1, fl = sh.getRange(job.col + R).format.fill;
-              fl.load('color');
-              probes.push(fl);
-              job.sheet = sh.name; job.row = R; job.kind = /^TRAL/i.test(sh.name) ? 'tral' : 'vilk'; job.week = week;
-              jobs.push(job);
+              here.forEach(function (job) {
+                var R = r0 + j + 1, fl = sh.getRange(job.col + R).format.fill;
+                fl.load('color');
+                probes.push(fl);
+                job.sheet = sh.name; job.row = R; job.kind = /^TRAL/i.test(sh.name) ? 'tral' : 'vilk'; job.week = week;
+                jobs.push(job);
+              });
             }
           });
           return ctx.sync().then(function () {
