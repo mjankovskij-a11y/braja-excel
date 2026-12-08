@@ -172,6 +172,44 @@
       return { error: String(e && e.message || e) };
     });
   }
+  // where a registration under an existing block will go (read only): the block of the same driver / truck nearest
+  // to the row ServiceDesk found, and the folder link on its truck cell – the photos are put there before the row is added
+  function locate(m) {
+    m = m || {};
+    var hint = Number(m.blockStart) || 0;
+    var tk = key(String(m.truck || '').split(/>|→/).pop()), who = names(m.driver);
+    return Excel.run(function (ctx) {
+      var sh = ctx.workbook.worksheets.getFirst();
+      var used = sh.getRange('C1:H20000').getUsedRange(true);
+      used.load('rowIndex,rowCount');
+      return ctx.sync().then(function () {
+        var all = sh.getRange('C1:E' + (used.rowIndex + used.rowCount));
+        all.load('values');
+        return ctx.sync().then(function () {
+          var r = 0;
+          all.values.forEach(function (v, i) {
+            var row = i + 1;
+            if (row < 2) return;
+            var byTruck = tk && String(v[0] || '').split(/>|→/).map(key).indexOf(tk) >= 0;
+            var byDriver = who.length && names(v[2]).some(function (n) { return who.some(function (w) { return sameName(n, w); }); });
+            if ((byTruck || byDriver) && (!r || Math.abs(row - hint) <= Math.abs(r - hint))) r = row;
+          });
+          if (!r) return { ok: true, found: false };
+          var bs, be, cTop;
+          return span(ctx, sh, 'C' + r, r).then(function (c) {
+            return span(ctx, sh, 'E' + r, r).then(function (e) { bs = Math.min(c.s, e.s); be = Math.max(c.e, e.e); cTop = c.s; });
+          }).then(function () {
+            var cc = sh.getRange('C' + cTop);
+            cc.load('values,hyperlink');
+            return ctx.sync().then(function () {
+              var hl = cc.hyperlink;
+              return { ok: true, found: true, bs: bs, be: be, truck: String(cc.values[0][0] || ''), link: (hl && hl.address) || '' };
+            });
+          });
+        });
+      });
+    }).catch(function (e) { return { error: String(e && e.message || e) }; });
+  }
   // thin black lines round the merged truck cells (B–E) and the rows of the block (F–H), as in hand-made blocks
   function edges(sh, bs, be) {
     var lines = function (rg, list) { list.forEach(function (k) { var b = rg.format.borders.getItem(k); b.style = 'Continuous'; b.weight = 'Thin'; b.color = '#000000'; }); };
@@ -196,13 +234,14 @@
   }
   window.addEventListener('message', function (e) {
     var d = e.data;
-    if (!d || (d.braja !== 'color' && d.braja !== 'append' && d.braja !== 'ping' && d.braja !== 'tidy') || e.origin !== ALLOWED || !e.source) return;
+    if (!d || (d.braja !== 'color' && d.braja !== 'append' && d.braja !== 'ping' && d.braja !== 'tidy' && d.braja !== 'block') || e.origin !== ALLOWED || !e.source) return;
     var reply = function (result) { try { e.source.postMessage({ brajaReply: d.id, result: result }, ALLOWED); } catch (x) {} };
     // "ping": the extension checks that this (current) version is running before it asks for a new row
     if (d.braja === 'ping') { reply({ ok: ready, v: 3, types: ['color', 'append'] }); return; }
     if (!ready) { reply({ error: 'not-ready' }); return; }
     if (d.braja === 'append') { append(d.data).then(reply); return; }
     if (d.braja === 'tidy') { tidy(d.row).then(reply); return; }
+    if (d.braja === 'block') { locate(d.data).then(reply); return; }
     color(d.rows, !!d.on).then(reply);
   });
   Office.onReady(function (info) {
