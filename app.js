@@ -51,70 +51,119 @@
       return { error: String(e && e.message || e) };
     });
   }
-  // a new journal row from the "Registruoti žalą" window in ServiceDesk: at the bottom, or right under the same
-  // truck's block (cells B–E merged with it, as done by hand)
+  // a new journal row from the "Registruoti žalą" window in ServiceDesk: at the bottom, or into the block of the same
+  // driver / truck. A block is kept as by hand: B (V/T), C (trucks, "ABC123 > FRE145" after a change) and E (driver)
+  // merged over the whole block; D (trailer) merged over the rows of the same trailer, a new trailer starts its own cell.
+  var key = function (s) { return String(s || '').toUpperCase().replace(/[^A-Z0-9]/g, ''); };
+  var words = function (s) { return String(s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z]+/g, ' ').trim().split(' ').filter(Boolean); };
+  // the same person: every word of the shorter name is in the longer one ("Uladzimir Shmarlouski" = "Shmarlouski Uladzimir")
+  function sameName(a, b) {
+    var x = words(a), y = words(b);
+    if (!x.length || !y.length) return false;
+    var s = x.length <= y.length ? x : y, l = s === x ? y : x;
+    return s.every(function (w) { return l.indexOf(w) >= 0; });
+  }
+  var names = function (s) { return String(s || '').split(/[\n,;]+/).map(function (x) { return x.trim(); }).filter(Boolean); };
+  // rows of the merged cell that holds the given cell (or just that row)
+  function span(ctx, sh, addr, row) {
+    var ma = sh.getRange(addr).getMergedAreasOrNullObject();
+    ma.load('isNullObject');
+    return ctx.sync().then(function () {
+      if (ma.isNullObject) return { s: row, e: row };
+      ma.areas.load('items/rowIndex,items/rowCount');
+      return ctx.sync().then(function () { var a = ma.areas.items[0]; return a ? { s: a.rowIndex + 1, e: a.rowIndex + a.rowCount } : { s: row, e: row }; });
+    });
+  }
+  function baseColor(probes) {
+    for (var i = 0; i < probes.length; i++) { var c = String(probes[i].color || '').toUpperCase(); if (/^#[0-9A-F]{6}$/.test(c) && c !== '#FFFFFF' && !isGreen(c)) return c; }
+    return null;
+  }
+  function fillRow(sh, t, m) {
+    var f = sh.getRange('F' + t); f.numberFormat = [['@']]; f.values = [[m.date || '']];
+    sh.getRange('G' + t).values = [[m.source || '']];
+    var hh = sh.getRange('H' + t);
+    hh.values = [[m.desc || '']];
+    if (m.link) hh.hyperlink = { address: m.link, textToDisplay: m.desc || 'Nuotraukos' };
+  }
   function append(m) {
     m = m || {};
-    var bs = Number(m.blockStart) || 0, be = Number(m.blockEnd) || 0;
-    var block = bs > 1 && be >= bs;
-    log('Registruojama: ' + (m.truck || '') + (block ? ' (po eilute ' + be + ')' : ''));
+    var hint = Number(m.blockStart) || 0, wantBlock = hint > 1;
+    var truckNow = String(m.truck || '').split(/>|→/).pop().trim(), tk = key(truckNow), who = names(m.driver);
+    log('Registruojama: ' + (m.truck || '') + (wantBlock ? ' (į esamą bloką)' : ''));
     return Excel.run(function (ctx) {
       var sh = ctx.workbook.worksheets.getFirst();
       var used = sh.getRange('C1:H20000').getUsedRange(true);
       used.load('rowIndex,rowCount');
-      var lo = Math.max(2, bs - 80), col = null;
-      if (block) { col = sh.getRange('C' + lo + ':C' + (bs + 80)); col.load('values'); }
+      var done = function (t) { return ctx.sync().then(function () { log('Užregistruota: ' + (m.truck || '') + ', eilutė ' + t); return { ok: true, row: t }; }); };
+      var bottom = function (t) {
+        sh.getRange('B' + t).values = [[m.kind === 'T' ? 'T' : 'V']];
+        var cc = sh.getRange('C' + t);
+        cc.values = [[m.truck || '']];
+        if (m.link) cc.hyperlink = { address: m.link, textToDisplay: m.truck || '' };
+        sh.getRange('D' + t).values = [[m.trailer || '']];
+        sh.getRange('E' + t).values = [[m.driver || '']];
+        var mm = Object.assign({}, m, { link: '' });
+        fillRow(sh, t, mm);
+        edges(sh, t, t);
+        return done(t);
+      };
       return ctx.sync().then(function () {
-        if (!block) return;
-        // ServiceDesk reads a saved copy of the journal, so rows added a moment ago may be missing there:
-        // the block is found again in the live sheet (the row with this truck nearest to the given one, plus its merged cells)
-        var key = function (s) { return String(s || '').toUpperCase().replace(/[^A-Z0-9]/g, ''); };
-        var want = key(m.truck), r = 0;
-        col.values.forEach(function (v, i) { var x = lo + i; if (want && String(v[0] || '').split('>').map(key).indexOf(want) >= 0 && (!r || Math.abs(x - bs) < Math.abs(r - bs))) r = x; });
-        if (!r) return;
-        var ma = sh.getRange('C' + r).getMergedAreasOrNullObject();
-        ma.load('isNullObject');
+        var last = used.rowIndex + used.rowCount;
+        if (!wantBlock) return bottom(last + 1);
+        // the block is looked up in the live sheet (ServiceDesk reads a saved copy, rows added a moment ago may be missing)
+        var all = sh.getRange('C1:E' + last);
+        all.load('values');
         return ctx.sync().then(function () {
-          if (ma.isNullObject) { bs = r; be = r; return; }
-          ma.areas.load('items/rowIndex,items/rowCount');
-          return ctx.sync().then(function () {
-            var a = ma.areas.items[0];
-            if (a) { bs = a.rowIndex + 1; be = a.rowIndex + a.rowCount; } else { bs = r; be = r; }
+          var r = 0;
+          all.values.forEach(function (v, i) {
+            var row = i + 1;
+            if (row < 2) return;
+            var byTruck = tk && String(v[0] || '').split(/>|→/).map(key).indexOf(tk) >= 0;
+            var byDriver = who.length && names(v[2]).some(function (n) { return who.some(function (w) { return sameName(n, w); }); });
+            if ((byTruck || byDriver) && (!r || Math.abs(row - hint) <= Math.abs(r - hint))) r = row;
           });
-        });
-      }).then(function () {
-        var t = block ? be + 1 : used.rowIndex + used.rowCount + 1;
-        var probes = [];
-        if (block) {
-          sh.getRange(t + ':' + t).insert(Excel.InsertShiftDirection.down);
-          sh.getRange('A' + t + ':H' + t).copyFrom('A' + be + ':H' + be, Excel.RangeCopyType.formats);
-          for (var k = 1; k <= 8; k++) [bs - k, t + k].forEach(function (x) { if (x > 1) { var p = sh.getRange('D' + x).format.fill; p.load('color'); probes.push(p); } });
-        }
-        return ctx.sync().then(function () {
-          if (block) {
-            var base = null;
-            for (var i = 0; i < probes.length && !base; i++) { var c = String(probes[i].color || '').toUpperCase(); if (/^#[0-9A-F]{6}$/.test(c) && c !== '#FFFFFF' && !isGreen(c)) base = c; }
-            if (base) sh.getRange('F' + t + ':H' + t).format.fill.color = base;
-            ['B', 'C', 'D', 'E'].forEach(function (col) { var r = sh.getRange(col + bs + ':' + col + t); r.unmerge(); r.merge(false); });
-            edges(sh, bs, t);
-          } else {
-            sh.getRange('B' + t).values = [[m.kind === 'T' ? 'T' : 'V']];
-            var cc = sh.getRange('C' + t);
-            cc.values = [[m.truck || '']];
-            if (m.link) cc.hyperlink = { address: m.link, textToDisplay: m.truck || '' };
-            sh.getRange('D' + t).values = [[m.trailer || '']];
-            sh.getRange('E' + t).values = [[m.driver || '']];
-            edges(sh, t, t);
-          }
-          var f = sh.getRange('F' + t); f.numberFormat = [['@']]; f.values = [[m.date || '']];
-          sh.getRange('G' + t).values = [[m.source || '']];
-          var hh = sh.getRange('H' + t);
-          hh.values = [[m.desc || '']];
-          // under an existing block the truck cell keeps its old folder link – the new folder goes on the description
-          if (block && m.link) hh.hyperlink = { address: m.link, textToDisplay: m.desc || 'Nuotraukos' };
-          return ctx.sync().then(function () {
-            log('Užregistruota: ' + (m.truck || '') + ', eilutė ' + t);
-            return { ok: true, row: t };
+          if (!r) return bottom(last + 1);
+          var bs, be, ds, cTop;
+          return span(ctx, sh, 'C' + r, r).then(function (c) {
+            return span(ctx, sh, 'E' + r, r).then(function (e) { bs = Math.min(c.s, e.s); be = Math.max(c.e, e.e); cTop = c.s; });
+          }).then(function () {
+            return span(ctx, sh, 'D' + be, be).then(function (d) { ds = Math.max(d.s, bs); });
+          }).then(function () {
+            var cCell = sh.getRange('C' + cTop), dCell = sh.getRange('D' + ds), cols = sh.getRange('B' + bs + ':E' + be);
+            cCell.load('hyperlink'); dCell.load('values'); cols.load('values');
+            var t = be + 1, probes = [];
+            sh.getRange(t + ':' + t).insert(Excel.InsertShiftDirection.down);
+            sh.getRange('A' + t + ':H' + t).copyFrom('A' + be + ':H' + be, Excel.RangeCopyType.formats);
+            for (var k = 1; k <= 8; k++) [bs - k, t + k].forEach(function (x) { if (x > 1) { var p = sh.getRange('D' + x).format.fill; p.load('color'); probes.push(p); } });
+            return ctx.sync().then(function () {
+              var base = baseColor(probes);
+              if (base) sh.getRange('F' + t + ':H' + t).format.fill.color = base;
+              // B, C, E merged over the whole block; the text (first filled cell of each column) stays on top
+              var first = function (ci) { for (var i = 0; i < cols.values.length; i++) { var x = String(cols.values[i][ci] == null ? '' : cols.values[i][ci]).trim(); if (x) return x; } return ''; };
+              var bv = first(0), cv = first(1), ev = first(3);
+              ['B', 'C', 'E'].forEach(function (col) { var g = sh.getRange(col + bs + ':' + col + t); g.unmerge(); g.merge(false); });
+              if (bv) sh.getRange('B' + bs).values = [[bv]];
+              if (ev) sh.getRange('E' + bs).values = [[ev]];
+              // trucks: the new one is added after ">" when the driver moved to another truck; the folder link stays
+              var nv = tk && key(cv.split(/>|→/).pop()) !== tk ? (cv ? cv + ' > ' + truckNow : truckNow) : cv;
+              var top = sh.getRange('C' + bs);
+              top.values = [[nv]];
+              var hl = cCell.hyperlink;
+              if (hl && hl.address) top.hyperlink = { address: hl.address, textToDisplay: nv };
+              // trailer: the same one – its cell grows; another one – a cell of its own in the new row
+              var dv = String(dCell.values[0][0] || '').trim();
+              var dg = sh.getRange('D' + ds + ':D' + t);
+              dg.unmerge();
+              if (!key(m.trailer) || key(m.trailer) === key(dv)) dg.merge(false);
+              else {
+                if (t - 1 > ds) sh.getRange('D' + ds + ':D' + (t - 1)).merge(false);
+                sh.getRange('D' + t).values = [[String(m.trailer).trim()]];
+              }
+              fillRow(sh, t, m);
+              edges(sh, bs, t);
+              if (key(m.trailer) && key(m.trailer) !== key(dv)) { var lb = sh.getRange('D' + t).format.borders.getItem('EdgeTop'); lb.style = 'Continuous'; lb.weight = 'Thin'; lb.color = '#000000'; }
+              return done(t);
+            });
           });
         });
       });
