@@ -346,7 +346,7 @@
               var plates = clean(F).split(/[\/,;\s]+/).filter(function (p) { return key(p).length >= 5; });
               if (!plates.length) continue;
               var here = [];
-              var nameOk = G && /[a-ząčęėįšųūž]/.test(G) && !/stabdomas|privezti|mokinys/i.test(G);
+              var nameOk = G && /[a-ząčęėįšųūž]/.test(G) && !/stabdom|priv[eė]\w*\s+dokument|mokin|perve[zž]/i.test(G); // "STABDOMAS BRE", "PRIVEZTI DOKUMENTUS", "Mokinio pervezimas" – not a driver
               if (plates.length > 1 && /->/.test(J)) {
                 // "MFA495/NDV718" + "NDV718 -> Ruziev Sokhibjon -> MFA495": Ruziev takes MFA495 (the "perseda" cell),
                 // the leaving driver in G takes the truck the change starts from (NDV718)
