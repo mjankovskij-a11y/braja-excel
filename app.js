@@ -259,6 +259,54 @@
       });
     }).catch(function (e) { return { error: String(e && e.message || e) }; });
   }
+  // PPA_vilk.xlsx / PPA_tral.xlsx (acts check): weekly sheets "2026.12.07 (49)", the newest first after "naujas".
+  // A plate, B driver, C/D truck act and E/F trailer act on the two check days of row 2: "+" (good) / "-" (bad);
+  // no trailer by Infotrans – its cell grey and empty.
+  var GOOD = { fill: '#C6EFCE', font: '#006100' }, BAD = { fill: '#FFC7CE', font: '#9C0006' }, NONE = '#A6A6A6';
+  function acts(m) {
+    m = m || {};
+    var pk = key(m.plate);
+    if (!pk) return Promise.resolve({ error: 'no-truck' });
+    return Excel.run(function (ctx) {
+      var wss = ctx.workbook.worksheets;
+      wss.load('items/name,items/position');
+      return ctx.sync().then(function () {
+        var sh = wss.items.filter(function (w) { return /^\s*\d{4}\.\d{2}\.\d{2}/.test(w.name); }).sort(function (a, b) { return a.position - b.position; })[0];
+        if (!sh) return { error: 'no-sheet' };
+        var rg = sh.getRange('A1:F400');
+        rg.load('text');
+        return ctx.sync().then(function () {
+          var tx = rg.text;
+          // the check day: the last one of row 2 that has come (12.07 / 12.11 …)
+          var now = new Date(), today = (now.getMonth() + 1) * 100 + now.getDate();
+          var md = function (s) { var x = /(\d{1,2})\.(\d{1,2})\s*$/.exec(String(s || '')); if (!x) return 0; var v = Number(x[1]) * 100 + Number(x[2]); return v - today > 600 ? v - 1200 : today - v > 600 ? v + 1200 : v; };
+          var pickCol = function (a, b) { var da = md(tx[1][a]), db = md(tx[1][b]); return db && db <= today ? b : a; };
+          var cT = pickCol(2, 3), cP = pickCol(4, 5);
+          var row = -1, free = -1;
+          for (var i = 2; i < tx.length; i++) {
+            var a = String(tx[i][0] || '').trim();
+            if (a && key(a) === pk) { row = i; break; }
+            if (!a && free < 0 && !String(tx[i][1] || '').trim()) free = i;
+          }
+          var isNew = row < 0;
+          if (isNew) row = free;
+          if (row < 0) return { error: 'no-room' };
+          var R = row + 1, L = 'ABCDEF';
+          if (isNew) sh.getRange('A' + R).values = [[String(m.plate).toUpperCase()]];
+          if (m.driver && (isNew || !String(tx[row][1] || '').trim())) sh.getRange('B' + R).values = [[m.driver]];
+          var put = function (col, ok) { var c = sh.getRange(L[col] + R); c.values = [[ok ? '+' : '-']]; var st = ok ? GOOD : BAD; c.format.fill.color = st.fill; c.format.font.color = st.font; c.format.horizontalAlignment = 'Center'; };
+          put(cT, !!m.truckOk);
+          if (m.noTrailer) { var p = sh.getRange(L[cP] + R); p.values = [['']]; p.format.fill.color = NONE; }
+          else put(cP, !!m.trailerOk);
+          var name = sh.name;
+          return ctx.sync().then(function () {
+            log('Aktų lentelė ' + name + ', eilutė ' + R + ': vilkikas ' + (m.truckOk ? '+' : '-') + ', priekaba ' + (m.noTrailer ? 'nėra' : m.trailerOk ? '+' : '-'));
+            return { ok: true, sheet: name, row: R, added: isNew };
+          });
+        });
+      });
+    }).catch(function (e) { return { error: String(e && e.message || e) }; });
+  }
   // thin black lines round the merged truck cells (B–E) and the rows of the block (F–H), as in hand-made blocks
   function edges(sh, bs, be) {
     var lines = function (rg, list) { list.forEach(function (k) { var b = rg.format.borders.getItem(k); b.style = 'Continuous'; b.weight = 'Thin'; b.color = '#000000'; }); };
@@ -285,15 +333,16 @@
   }
   window.addEventListener('message', function (e) {
     var d = e.data;
-    if (!d || (d.braja !== 'color' && d.braja !== 'append' && d.braja !== 'ping' && d.braja !== 'tidy' && d.braja !== 'block' && d.braja !== 'plan') || e.origin !== ALLOWED || !e.source) return;
+    if (!d || (d.braja !== 'color' && d.braja !== 'append' && d.braja !== 'ping' && d.braja !== 'tidy' && d.braja !== 'block' && d.braja !== 'plan' && d.braja !== 'acts') || e.origin !== ALLOWED || !e.source) return;
     var reply = function (result) { try { e.source.postMessage({ brajaReply: d.id, result: result }, ALLOWED); } catch (x) {} };
     // "ping": the extension checks that this (current) version is running before it asks for a new row
-    if (d.braja === 'ping') { reply({ ok: ready, v: 5, types: ['color', 'append', 'tidy', 'block', 'plan'] }); return; }
+    if (d.braja === 'ping') { reply({ ok: ready, v: 6, types: ['color', 'append', 'tidy', 'block', 'plan', 'acts'] }); return; }
     if (!ready) { reply({ error: 'not-ready' }); return; }
     if (d.braja === 'append') { append(d.data).then(reply); return; }
     if (d.braja === 'tidy') { tidy(d.row).then(reply); return; }
     if (d.braja === 'block') { locate(d.data).then(reply); return; }
     if (d.braja === 'plan') { plan(d.data).then(reply); return; }
+    if (d.braja === 'acts') { acts(d.data).then(reply); return; }
     color(d.rows, !!d.on).then(reply);
   });
   Office.onReady(function (info) {
