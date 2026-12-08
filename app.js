@@ -51,11 +51,61 @@
       return { error: String(e && e.message || e) };
     });
   }
+  // a new journal row from the "Registruoti žalą" window in ServiceDesk: at the bottom, or right under the same
+  // truck's block (cells B–E merged with it, as done by hand)
+  function append(m) {
+    m = m || {};
+    var bs = Number(m.blockStart) || 0, be = Number(m.blockEnd) || 0;
+    var block = bs > 1 && be >= bs;
+    return Excel.run(function (ctx) {
+      var sh = ctx.workbook.worksheets.getFirst();
+      var used = sh.getRange('C1:H20000').getUsedRange(true);
+      used.load('rowIndex,rowCount');
+      return ctx.sync().then(function () {
+        var t = block ? be + 1 : used.rowIndex + used.rowCount + 1;
+        var probes = [];
+        if (block) {
+          sh.getRange(t + ':' + t).insert(Excel.InsertShiftDirection.down);
+          sh.getRange('A' + t + ':H' + t).copyFrom('A' + be + ':H' + be, Excel.RangeCopyType.formats);
+          for (var k = 1; k <= 8; k++) [bs - k, t + k].forEach(function (x) { if (x > 1) { var p = sh.getRange('D' + x).format.fill; p.load('color'); probes.push(p); } });
+        }
+        return ctx.sync().then(function () {
+          if (block) {
+            var base = null;
+            for (var i = 0; i < probes.length && !base; i++) { var c = String(probes[i].color || '').toUpperCase(); if (/^#[0-9A-F]{6}$/.test(c) && c !== '#FFFFFF' && !isGreen(c)) base = c; }
+            if (base) sh.getRange('F' + t + ':H' + t).format.fill.color = base;
+            ['B', 'C', 'D', 'E'].forEach(function (col) { var r = sh.getRange(col + bs + ':' + col + t); r.unmerge(); r.merge(false); });
+          } else {
+            sh.getRange('B' + t).values = [[m.kind === 'T' ? 'T' : 'V']];
+            var cc = sh.getRange('C' + t);
+            cc.values = [[m.truck || '']];
+            if (m.link) cc.hyperlink = { address: m.link, textToDisplay: m.truck || '' };
+            sh.getRange('D' + t).values = [[m.trailer || '']];
+            sh.getRange('E' + t).values = [[m.driver || '']];
+          }
+          var f = sh.getRange('F' + t); f.numberFormat = [['@']]; f.values = [[m.date || '']];
+          sh.getRange('G' + t).values = [[m.source || '']];
+          var hh = sh.getRange('H' + t);
+          hh.values = [[m.desc || '']];
+          // under an existing block the truck cell keeps its old folder link – the new folder goes on the description
+          if (block && m.link) hh.hyperlink = { address: m.link, textToDisplay: m.desc || 'Nuotraukos' };
+          return ctx.sync().then(function () {
+            log('Užregistruota: ' + (m.truck || '') + ', eilutė ' + t);
+            return { ok: true, row: t };
+          });
+        });
+      });
+    }).catch(function (e) {
+      log('Klaida registruojant: ' + (e && e.message || e), 'err');
+      return { error: String(e && e.message || e) };
+    });
+  }
   window.addEventListener('message', function (e) {
     var d = e.data;
-    if (!d || d.braja !== 'color' || e.origin !== ALLOWED || !e.source) return;
+    if (!d || (d.braja !== 'color' && d.braja !== 'append') || e.origin !== ALLOWED || !e.source) return;
     var reply = function (result) { try { e.source.postMessage({ brajaReply: d.id, result: result }, ALLOWED); } catch (x) {} };
     if (!ready) { reply({ error: 'not-ready' }); return; }
+    if (d.braja === 'append') { append(d.data).then(reply); return; }
     color(d.rows, !!d.on).then(reply);
   });
   Office.onReady(function (info) {
