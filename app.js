@@ -255,7 +255,8 @@
             return ctx.sync().then(function () {
               var bc = String(bF.color || '').toUpperCase(), tc = tF ? String(tF.color || '').toUpperCase() : '';
               var setRow = bc !== PLAN_GREEN && bc !== PLAN_RED;
-              var setT = !!tF && (m.trailerMissing || m.trailerOk) && tc !== PLAN_GREEN && tc !== PLAN_BLUE;
+              // an empty cell (no driver written) is not coloured
+              var setT = !!tF && String(vals[pick][tcol] || '').trim() !== '' && (m.trailerMissing || m.trailerOk) && tc !== PLAN_GREEN && tc !== PLAN_BLUE;
               if (setRow) sh.getRange('B' + R + ':' + colL(c0 + cM) + R).format.fill.color = m.result === 'samata' ? PLAN_RED : PLAN_GREEN;
               if (setT) tF.color = m.trailerMissing ? PLAN_BLUE : PLAN_GREEN;
               return ctx.sync().then(function () {
