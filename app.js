@@ -331,7 +331,7 @@
         }).filter(Boolean);
         var used = sheets.map(function (w) { var u = w.getUsedRange(true); u.load('values,rowIndex,columnIndex,rowCount'); return u; });
         return ctx.sync().then(function () {
-          var jobs = [], probes = [];
+          var jobs = [], probes = [], fonts = [];
           sheets.forEach(function (sh, s) {
             var vals = used[s].values, r0 = used[s].rowIndex, c0 = used[s].columnIndex;
             var hr = -1, cM = -1, cI = -1, cJ = -1, week = '';
@@ -363,17 +363,17 @@
                 here.push({ col: colL(c0 + cI), truck: plates[plates.length - 1], driver: clean(G) });
               }
               here.forEach(function (job) {
-                var R = r0 + j + 1, fl = sh.getRange(job.col + R).format.fill;
-                fl.load('color');
-                probes.push(fl);
+                var R = r0 + j + 1, cell = sh.getRange(job.col + R), fl = cell.format.fill, fo = cell.format.font;
+                fl.load('color'); fo.load('strikethrough');
+                probes.push(fl); fonts.push(fo);
                 job.sheet = sh.name; job.row = R; job.kind = /^TRAL/i.test(sh.name) ? 'tral' : 'vilk'; job.week = week;
                 jobs.push(job);
               });
             }
           });
           return ctx.sync().then(function () {
-            // left out only what is decided already: green or blue, and a trainee already grey
-            return { ok: true, rows: jobs.filter(function (x, i) { var k = String(probes[i].color || '').toUpperCase(); return k !== PLAN_GREEN && k !== PLAN_BLUE && !(x.mokinys && k === '#A6A6A6'); }) };
+            // left out only what is decided already: green or blue, and a trainee already struck through
+            return { ok: true, rows: jobs.filter(function (x, i) { var k = String(probes[i].color || '').toUpperCase(); return x.mokinys ? fonts[i].strikethrough !== true : k !== PLAN_GREEN && k !== PLAN_BLUE; }) };
           });
         });
       });
