@@ -216,6 +216,8 @@
     lines(sh.getRange('B' + bs + ':E' + be), ['EdgeTop', 'EdgeBottom', 'EdgeLeft', 'EdgeRight', 'InsideVertical']);
     lines(sh.getRange('F' + bs + ':H' + be), ['EdgeTop', 'EdgeBottom', 'EdgeLeft', 'EdgeRight', 'InsideVertical']);
     if (be > bs) lines(sh.getRange('F' + bs + ':H' + be), ['InsideHorizontal']);
+    // the merged cells (V/T, trucks, trailers, driver) in the middle of their height, as the hand-made ones
+    sh.getRange('B' + bs + ':E' + be).format.verticalAlignment = 'Center';
   }
   // redraws the lines of the block that holds the given row (its merged truck cell)
   function tidy(row) {
