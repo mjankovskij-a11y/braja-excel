@@ -372,7 +372,8 @@
             }
           });
           return ctx.sync().then(function () {
-            return { ok: true, rows: jobs.filter(function (x, i) { return uncolored(probes[i].color); }) };
+            // left out only what is decided already: green or blue, and a trainee already grey
+            return { ok: true, rows: jobs.filter(function (x, i) { var k = String(probes[i].color || '').toUpperCase(); return k !== PLAN_GREEN && k !== PLAN_BLUE && !(x.mokinys && k === '#A6A6A6'); }) };
           });
         });
       });
