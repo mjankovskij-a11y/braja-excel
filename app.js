@@ -96,6 +96,7 @@
             for (var i = 0; i < probes.length && !base; i++) { var c = String(probes[i].color || '').toUpperCase(); if (/^#[0-9A-F]{6}$/.test(c) && c !== '#FFFFFF' && !isGreen(c)) base = c; }
             if (base) sh.getRange('F' + t + ':H' + t).format.fill.color = base;
             ['B', 'C', 'D', 'E'].forEach(function (col) { var r = sh.getRange(col + bs + ':' + col + t); r.unmerge(); r.merge(false); });
+            edges(sh, bs, t);
           } else {
             sh.getRange('B' + t).values = [[m.kind === 'T' ? 'T' : 'V']];
             var cc = sh.getRange('C' + t);
@@ -103,6 +104,7 @@
             if (m.link) cc.hyperlink = { address: m.link, textToDisplay: m.truck || '' };
             sh.getRange('D' + t).values = [[m.trailer || '']];
             sh.getRange('E' + t).values = [[m.driver || '']];
+            edges(sh, t, t);
           }
           var f = sh.getRange('F' + t); f.numberFormat = [['@']]; f.values = [[m.date || '']];
           sh.getRange('G' + t).values = [[m.source || '']];
@@ -121,14 +123,37 @@
       return { error: String(e && e.message || e) };
     });
   }
+  // thin black lines round the merged truck cells (B–E) and the rows of the block (F–H), as in hand-made blocks
+  function edges(sh, bs, be) {
+    var lines = function (rg, list) { list.forEach(function (k) { var b = rg.format.borders.getItem(k); b.style = 'Continuous'; b.weight = 'Thin'; b.color = '#000000'; }); };
+    lines(sh.getRange('B' + bs + ':E' + be), ['EdgeTop', 'EdgeBottom', 'EdgeLeft', 'EdgeRight', 'InsideVertical']);
+    lines(sh.getRange('F' + bs + ':H' + be), ['EdgeTop', 'EdgeBottom', 'EdgeLeft', 'EdgeRight', 'InsideVertical']);
+    if (be > bs) lines(sh.getRange('F' + bs + ':H' + be), ['InsideHorizontal']);
+  }
+  // redraws the lines of the block that holds the given row (its merged truck cell)
+  function tidy(row) {
+    row = Number(row) || 0;
+    if (row < 2) return Promise.resolve({ error: 'row' });
+    return Excel.run(function (ctx) {
+      var sh = ctx.workbook.worksheets.getFirst();
+      var ma = sh.getRange('C' + row).getMergedAreasOrNullObject();
+      ma.load('isNullObject');
+      return ctx.sync().then(function () {
+        if (ma.isNullObject) return { bs: row, be: row };
+        ma.areas.load('items/rowIndex,items/rowCount');
+        return ctx.sync().then(function () { var a = ma.areas.items[0]; return a ? { bs: a.rowIndex + 1, be: a.rowIndex + a.rowCount } : { bs: row, be: row }; });
+      }).then(function (b) { edges(sh, b.bs, b.be); return ctx.sync().then(function () { log('Linijos sutvarkytos: ' + b.bs + '–' + b.be); return { ok: true, bs: b.bs, be: b.be }; }); });
+    }).catch(function (e) { return { error: String(e && e.message || e) }; });
+  }
   window.addEventListener('message', function (e) {
     var d = e.data;
-    if (!d || (d.braja !== 'color' && d.braja !== 'append' && d.braja !== 'ping') || e.origin !== ALLOWED || !e.source) return;
+    if (!d || (d.braja !== 'color' && d.braja !== 'append' && d.braja !== 'ping' && d.braja !== 'tidy') || e.origin !== ALLOWED || !e.source) return;
     var reply = function (result) { try { e.source.postMessage({ brajaReply: d.id, result: result }, ALLOWED); } catch (x) {} };
     // "ping": the extension checks that this (current) version is running before it asks for a new row
     if (d.braja === 'ping') { reply({ ok: ready, v: 3, types: ['color', 'append'] }); return; }
     if (!ready) { reply({ error: 'not-ready' }); return; }
     if (d.braja === 'append') { append(d.data).then(reply); return; }
+    if (d.braja === 'tidy') { tidy(d.row).then(reply); return; }
     color(d.rows, !!d.on).then(reply);
   });
   Office.onReady(function (info) {
