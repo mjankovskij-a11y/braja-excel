@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="lt">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>BraJa žurnalas</title>
+<script src="https://appsforoffice.microsoft.com/lib/1/hosted/office.js"></script>
+<style>
+  body { font: 13px "Segoe UI", system-ui, sans-serif; margin: 12px; color: #1f2937; }
+  h1 { font-size: 14px; margin: 0 0 6px; }
+  #st { padding: 6px 8px; border-radius: 6px; background: #f3f4f6; }
+  #st.ok { background: #dcfce7; color: #166534; }
+  #st.err { background: #fee2e2; color: #991b1b; }
+  #log { margin-top: 10px; font-size: 12px; color: #4b5563; }
+  #log div { margin: 2px 0; }
+  #log .err { color: #b91c1c; }
+</style>
+</head>
+<body>
+<h1>BraJa – žurnalo spalvinimas</h1>
+<div id="st">Jungiamasi prie Excel…</div>
+<div id="log"></div>
+<script>
+// Colours journal rows when ServiceDesk BraJa (Chrome extension) asks for it.
+// Only messages from this SharePoint tenant are accepted; nothing is stored or sent anywhere.
+(function () {
+  var ALLOWED = 'https://bleiras.sharepoint.com';
+  var GREEN = '#A9D08E';
+  var st = document.getElementById('st'), lg = document.getElementById('log');
+  var ready = false;
+  function log(t, cls) {
+    var d = document.createElement('div');
+    d.textContent = new Date().toTimeString().slice(0, 5) + ' ' + t;
+    if (cls) d.className = cls;
+    lg.insertBefore(d, lg.firstChild);
+    while (lg.children.length > 30) lg.removeChild(lg.lastChild);
+  }
+  function color(rows, on) {
+    rows = (rows || []).map(Number).filter(function (r) { return r > 1 && r < 100000; });
+    if (!rows.length) return Promise.resolve({ ok: true, rows: [] });
+    return Excel.run(function (ctx) {
+      var sh = ctx.workbook.worksheets.getFirst();
+      rows.forEach(function (r) {
+        var f = sh.getRange('C' + r + ':H' + r).format.fill;
+        if (on) f.color = GREEN; else f.clear();
+      });
+      return ctx.sync();
+    }).then(function () {
+      log((on ? 'Nuspalvinta: ' : 'Atšaukta: ') + rows.join(', '));
+      return { ok: true, rows: rows };
+    }, function (e) {
+      log('Klaida: ' + (e && e.message || e), 'err');
+      return { error: String(e && e.message || e) };
+    });
+  }
+  window.addEventListener('message', function (e) {
+    var d = e.data;
+    if (!d || d.braja !== 'color' || e.origin !== ALLOWED || !e.source) return;
+    var reply = function (result) { try { e.source.postMessage({ brajaReply: d.id, result: result }, ALLOWED); } catch (x) {} };
+    if (!ready) { reply({ error: 'not-ready' }); return; }
+    color(d.rows, !!d.on).then(reply);
+  });
+  Office.onReady(function (info) {
+    if (info.host !== Office.HostType.Excel) { st.textContent = 'Šis papildinys skirtas Excel.'; st.className = 'err'; return; }
+    ready = true;
+    st.textContent = '✓ Paruošta. Kol šis skydelis atidarytas, mygtukas „Pažymėti“ ServiceDesk’e nuspalvina eilutę iš karto.';
+    st.className = 'ok';
+    // open this pane automatically whenever the journal is opened
+    try {
+      Office.context.document.settings.set('Office.AutoShowTaskpaneWithDocument', true);
+      Office.context.document.settings.saveAsync();
+    } catch (x) {}
+  });
+})();
+</script>
+</body>
+</html>
