@@ -246,16 +246,22 @@
             if (pick < 0 && cG >= 0) for (k = 0; k < hits.length && pick < 0; k++) if (String(vals[hits[k]][cG] || '').trim()) pick = hits[k];
             if (pick < 0) pick = hits[0];
             var sh = list[s], name = sh.name, R = r0 + pick + 1;
-            sh.getRange('B' + R + ':' + colL(c0 + cM) + R).format.fill.color = m.result === 'samata' ? PLAN_RED : PLAN_GREEN;
-            // the leaving driver: blue – the trailer has no act yet; green – the acts are done (unknown – left as it is)
-            // a change of trucks ("MFA495/NDV718"): the leaving driver's cell stays as it is – the "perseda" cell
-            // ("NDV718 -> … -> MFA495") gets the colour instead
             var tcol = cI;
+            // a change of trucks ("MFA495/NDV718" + "NDV718 -> … -> MFA495"): the "perseda" cell instead of the leaving driver's
             if (/\//.test(String(vals[pick][cM] || '')) && cJ >= 0 && /->/.test(String(vals[pick][cJ] || ''))) tcol = cJ;
-            if (tcol >= 0 && (m.trailerMissing || m.trailerOk)) sh.getRange(colL(c0 + tcol) + R).format.fill.color = m.trailerMissing ? PLAN_BLUE : PLAN_GREEN;
+            // what is coloured already (green / red row, green / blue leaving driver) is left as it is
+            var bF = sh.getRange('B' + R).format.fill, tF = tcol >= 0 ? sh.getRange(colL(c0 + tcol) + R).format.fill : null;
+            bF.load('color'); if (tF) tF.load('color');
             return ctx.sync().then(function () {
-              log('Keitimo planas ' + name + ', eilutė ' + R + ': ' + (m.result === 'samata' ? 'raudona' : 'žalia') + (m.trailerMissing ? ' + žydra' : m.trailerOk ? ' + žalia' : ''));
-              return { ok: true, sheet: name, row: R };
+              var bc = String(bF.color || '').toUpperCase(), tc = tF ? String(tF.color || '').toUpperCase() : '';
+              var setRow = bc !== PLAN_GREEN && bc !== PLAN_RED;
+              var setT = !!tF && (m.trailerMissing || m.trailerOk) && tc !== PLAN_GREEN && tc !== PLAN_BLUE;
+              if (setRow) sh.getRange('B' + R + ':' + colL(c0 + cM) + R).format.fill.color = m.result === 'samata' ? PLAN_RED : PLAN_GREEN;
+              if (setT) tF.color = m.trailerMissing ? PLAN_BLUE : PLAN_GREEN;
+              return ctx.sync().then(function () {
+                log('Keitimo planas ' + name + ', eilutė ' + R + ': ' + (setRow ? (m.result === 'samata' ? 'raudona' : 'žalia') : 'eilutė jau pažymėta') + (setT ? (m.trailerMissing ? ' + žydra' : ' + žalia') : ''));
+                return { ok: true, sheet: name, row: R, keptRow: !setRow, keptLeave: !!tF && (m.trailerMissing || m.trailerOk) && !setT };
+              });
             });
           }
           return { error: 'not-found' };
