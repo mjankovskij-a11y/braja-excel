@@ -231,10 +231,10 @@
         return ctx.sync().then(function () {
           for (var s = 0; s < list.length; s++) {
             var vals = used[s].values, r0 = used[s].rowIndex, c0 = used[s].columnIndex;
-            var hr = -1, cG = -1, cM = -1, cI = -1;
+            var hr = -1, cG = -1, cM = -1, cI = -1, cJ = -1;
             for (var i = 0; i < Math.min(vals.length, 10) && hr < 0; i++) {
               var row = vals[i].map(plain), at = row.indexOf('masina');
-              if (at >= 0) { hr = i; cM = at; cG = row.indexOf('grizta'); cI = row.indexOf('isvaziuoja'); }
+              if (at >= 0) { hr = i; cM = at; cG = row.indexOf('grizta'); cI = row.indexOf('isvaziuoja'); cJ = row.indexOf('perseda'); }
             }
             if (hr < 0) continue;
             var hits = [];
@@ -248,7 +248,11 @@
             var sh = list[s], name = sh.name, R = r0 + pick + 1;
             sh.getRange('B' + R + ':' + colL(c0 + cM) + R).format.fill.color = m.result === 'samata' ? PLAN_RED : PLAN_GREEN;
             // the leaving driver: blue – the trailer has no act yet; green – the acts are done (unknown – left as it is)
-            if (cI >= 0 && (m.trailerMissing || m.trailerOk)) sh.getRange(colL(c0 + cI) + R).format.fill.color = m.trailerMissing ? PLAN_BLUE : PLAN_GREEN;
+            // a change of trucks ("MFA495/NDV718"): the leaving driver's cell stays as it is – the "perseda" cell
+            // ("NDV718 -> … -> MFA495") gets the colour instead
+            var tcol = cI;
+            if (/\//.test(String(vals[pick][cM] || '')) && cJ >= 0 && String(vals[pick][cJ] || '').trim()) tcol = cJ;
+            if (tcol >= 0 && (m.trailerMissing || m.trailerOk)) sh.getRange(colL(c0 + tcol) + R).format.fill.color = m.trailerMissing ? PLAN_BLUE : PLAN_GREEN;
             return ctx.sync().then(function () {
               log('Keitimo planas ' + name + ', eilutė ' + R + ': ' + (m.result === 'samata' ? 'raudona' : 'žalia') + (m.trailerMissing ? ' + žydra' : m.trailerOk ? ' + žalia' : ''));
               return { ok: true, sheet: name, row: R };
