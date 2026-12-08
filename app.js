@@ -63,10 +63,24 @@
     ready = true;
     st.textContent = '✓ Paruošta. Kol šis skydelis atidarytas, mygtukas „Pažymėti“ ServiceDesk’e nuspalvina eilutę iš karto.';
     st.className = 'ok';
-    // open this pane automatically whenever the journal is opened
+    // runs in the background: starts with the workbook and keeps working with the pane hidden
+    // (shared runtime); the "BraJa" button on the Home tab shows the pane again
+    var hide = function () { try { Office.addin.hide(); } catch (x) {} };
     try {
-      Office.context.document.settings.set('Office.AutoShowTaskpaneWithDocument', true);
-      Office.context.document.settings.saveAsync();
-    } catch (x) {}
+      Office.addin.setStartupBehavior(Office.StartupBehavior.load);
+      var b = document.createElement('button');
+      b.textContent = 'Paslėpti skydelį (veiks fone)';
+      b.style.cssText = 'margin-top:8px;padding:4px 10px;cursor:pointer';
+      b.onclick = hide;
+      st.parentNode.insertBefore(b, st.nextSibling);
+      st.textContent = '✓ Paruošta, veikia fone. Skydelį galite paslėpti – mygtukas „BraJa“ skirtuke Home jį vėl parodys.';
+      setTimeout(hide, 2500);
+    } catch (x) {
+      // without the shared runtime (old manifest): the pane has to stay open
+      try {
+        Office.context.document.settings.set('Office.AutoShowTaskpaneWithDocument', true);
+        Office.context.document.settings.saveAsync();
+      } catch (y) {}
+    }
   });
 })();
