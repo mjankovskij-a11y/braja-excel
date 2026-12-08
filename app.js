@@ -237,7 +237,7 @@
     if (!d || (d.braja !== 'color' && d.braja !== 'append' && d.braja !== 'ping' && d.braja !== 'tidy' && d.braja !== 'block') || e.origin !== ALLOWED || !e.source) return;
     var reply = function (result) { try { e.source.postMessage({ brajaReply: d.id, result: result }, ALLOWED); } catch (x) {} };
     // "ping": the extension checks that this (current) version is running before it asks for a new row
-    if (d.braja === 'ping') { reply({ ok: ready, v: 3, types: ['color', 'append'] }); return; }
+    if (d.braja === 'ping') { reply({ ok: ready, v: 4, types: ['color', 'append', 'tidy', 'block'] }); return; }
     if (!ready) { reply({ error: 'not-ready' }); return; }
     if (d.braja === 'append') { append(d.data).then(reply); return; }
     if (d.braja === 'tidy') { tidy(d.row).then(reply); return; }
