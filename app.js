@@ -210,6 +210,54 @@
       });
     }).catch(function (e) { return { error: String(e && e.message || e) }; });
   }
+  // KEITIMAS.xlsx (the change plan): sheets "VILK<week>" / "TRAL<week>" (autovežiai), the newest first in the workbook.
+  // The returning driver's row (column "grizta") of the truck: from B to "masina" green after "OK", red after an estimate;
+  // the leaving driver ("isvaziuoja") blue when the truck has a new act but its trailer has none.
+  var PLAN_GREEN = '#00B050', PLAN_RED = '#FF0000', PLAN_BLUE = '#00B0F0';
+  var colL = function (i) { var s = ''; i++; while (i > 0) { var r = (i - 1) % 26; s = String.fromCharCode(65 + r) + s; i = Math.floor((i - 1) / 26); } return s; };
+  var plain = function (x) { return String(x == null ? '' : x).toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').trim(); };
+  function plan(m) {
+    m = m || {};
+    var tk = key(m.truck), who = names(m.driver), pre = m.kind === 'tral' ? 'TRAL' : 'VILK';
+    if (!tk) return Promise.resolve({ error: 'no-truck' });
+    return Excel.run(function (ctx) {
+      var wss = ctx.workbook.worksheets;
+      wss.load('items/name,items/position');
+      return ctx.sync().then(function () {
+        var re = new RegExp('^' + pre + '\\s*\\d+$', 'i');
+        var list = wss.items.filter(function (w) { return re.test(String(w.name).trim()); }).sort(function (a, b) { return a.position - b.position; }).slice(0, 3);
+        if (!list.length) return { error: 'no-sheet' };
+        var used = list.map(function (w) { var u = w.getUsedRange(true); u.load('values,rowIndex,columnIndex'); return u; });
+        return ctx.sync().then(function () {
+          for (var s = 0; s < list.length; s++) {
+            var vals = used[s].values, r0 = used[s].rowIndex, c0 = used[s].columnIndex;
+            var hr = -1, cG = -1, cM = -1, cI = -1;
+            for (var i = 0; i < Math.min(vals.length, 10) && hr < 0; i++) {
+              var row = vals[i].map(plain), at = row.indexOf('masina');
+              if (at >= 0) { hr = i; cM = at; cG = row.indexOf('grizta'); cI = row.indexOf('isvaziuoja'); }
+            }
+            if (hr < 0) continue;
+            var hits = [];
+            for (var j = hr + 1; j < vals.length; j++) if (String(vals[j][cM] || '').split(/[\/,;\s]+/).map(key).indexOf(tk) >= 0) hits.push(j);
+            if (!hits.length) continue;
+            var pick = -1, k;
+            // the row of this driver (he hands the truck over); otherwise the first row of the truck with a returning driver
+            if (who.length && cG >= 0) for (k = 0; k < hits.length && pick < 0; k++) if (names(vals[hits[k]][cG]).some(function (n) { return who.some(function (w) { return sameName(n, w); }); })) pick = hits[k];
+            if (pick < 0 && cG >= 0) for (k = 0; k < hits.length && pick < 0; k++) if (String(vals[hits[k]][cG] || '').trim()) pick = hits[k];
+            if (pick < 0) pick = hits[0];
+            var sh = list[s], name = sh.name, R = r0 + pick + 1;
+            sh.getRange('B' + R + ':' + colL(c0 + cM) + R).format.fill.color = m.result === 'samata' ? PLAN_RED : PLAN_GREEN;
+            if (m.trailerMissing && cI >= 0) sh.getRange(colL(c0 + cI) + R).format.fill.color = PLAN_BLUE;
+            return ctx.sync().then(function () {
+              log('Keitimo planas ' + name + ', eilutė ' + R + ': ' + (m.result === 'samata' ? 'raudona' : 'žalia') + (m.trailerMissing ? ' + žydra' : ''));
+              return { ok: true, sheet: name, row: R };
+            });
+          }
+          return { error: 'not-found' };
+        });
+      });
+    }).catch(function (e) { return { error: String(e && e.message || e) }; });
+  }
   // thin black lines round the merged truck cells (B–E) and the rows of the block (F–H), as in hand-made blocks
   function edges(sh, bs, be) {
     var lines = function (rg, list) { list.forEach(function (k) { var b = rg.format.borders.getItem(k); b.style = 'Continuous'; b.weight = 'Thin'; b.color = '#000000'; }); };
@@ -236,14 +284,15 @@
   }
   window.addEventListener('message', function (e) {
     var d = e.data;
-    if (!d || (d.braja !== 'color' && d.braja !== 'append' && d.braja !== 'ping' && d.braja !== 'tidy' && d.braja !== 'block') || e.origin !== ALLOWED || !e.source) return;
+    if (!d || (d.braja !== 'color' && d.braja !== 'append' && d.braja !== 'ping' && d.braja !== 'tidy' && d.braja !== 'block' && d.braja !== 'plan') || e.origin !== ALLOWED || !e.source) return;
     var reply = function (result) { try { e.source.postMessage({ brajaReply: d.id, result: result }, ALLOWED); } catch (x) {} };
     // "ping": the extension checks that this (current) version is running before it asks for a new row
-    if (d.braja === 'ping') { reply({ ok: ready, v: 4, types: ['color', 'append', 'tidy', 'block'] }); return; }
+    if (d.braja === 'ping') { reply({ ok: ready, v: 5, types: ['color', 'append', 'tidy', 'block', 'plan'] }); return; }
     if (!ready) { reply({ error: 'not-ready' }); return; }
     if (d.braja === 'append') { append(d.data).then(reply); return; }
     if (d.braja === 'tidy') { tidy(d.row).then(reply); return; }
     if (d.braja === 'block') { locate(d.data).then(reply); return; }
+    if (d.braja === 'plan') { plan(d.data).then(reply); return; }
     color(d.rows, !!d.on).then(reply);
   });
   Office.onReady(function (info) {
