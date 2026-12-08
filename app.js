@@ -247,9 +247,10 @@
             if (pick < 0) pick = hits[0];
             var sh = list[s], name = sh.name, R = r0 + pick + 1;
             sh.getRange('B' + R + ':' + colL(c0 + cM) + R).format.fill.color = m.result === 'samata' ? PLAN_RED : PLAN_GREEN;
-            if (m.trailerMissing && cI >= 0) sh.getRange(colL(c0 + cI) + R).format.fill.color = PLAN_BLUE;
+            // the leaving driver: blue – the trailer has no act yet; green – the acts are done (unknown – left as it is)
+            if (cI >= 0 && (m.trailerMissing || m.trailerOk)) sh.getRange(colL(c0 + cI) + R).format.fill.color = m.trailerMissing ? PLAN_BLUE : PLAN_GREEN;
             return ctx.sync().then(function () {
-              log('Keitimo planas ' + name + ', eilutė ' + R + ': ' + (m.result === 'samata' ? 'raudona' : 'žalia') + (m.trailerMissing ? ' + žydra' : ''));
+              log('Keitimo planas ' + name + ', eilutė ' + R + ': ' + (m.result === 'samata' ? 'raudona' : 'žalia') + (m.trailerMissing ? ' + žydra' : m.trailerOk ? ' + žalia' : ''));
               return { ok: true, sheet: name, row: R };
             });
           }
