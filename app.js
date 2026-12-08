@@ -57,6 +57,7 @@
     m = m || {};
     var bs = Number(m.blockStart) || 0, be = Number(m.blockEnd) || 0;
     var block = bs > 1 && be >= bs;
+    log('Registruojama: ' + (m.truck || '') + (block ? ' (po eilute ' + be + ')' : ''));
     return Excel.run(function (ctx) {
       var sh = ctx.workbook.worksheets.getFirst();
       var used = sh.getRange('C1:H20000').getUsedRange(true);
@@ -102,8 +103,10 @@
   }
   window.addEventListener('message', function (e) {
     var d = e.data;
-    if (!d || (d.braja !== 'color' && d.braja !== 'append') || e.origin !== ALLOWED || !e.source) return;
+    if (!d || (d.braja !== 'color' && d.braja !== 'append' && d.braja !== 'ping') || e.origin !== ALLOWED || !e.source) return;
     var reply = function (result) { try { e.source.postMessage({ brajaReply: d.id, result: result }, ALLOWED); } catch (x) {} };
+    // "ping": the extension checks that this (current) version is running before it asks for a new row
+    if (d.braja === 'ping') { reply({ ok: ready, v: 3, types: ['color', 'append'] }); return; }
     if (!ready) { reply({ error: 'not-ready' }); return; }
     if (d.braja === 'append') { append(d.data).then(reply); return; }
     color(d.rows, !!d.on).then(reply);
