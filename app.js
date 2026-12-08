@@ -285,7 +285,8 @@
           var now = new Date(), today = (now.getMonth() + 1) * 100 + now.getDate();
           var md = function (s) { var x = /(\d{1,2})\.(\d{1,2})\s*$/.exec(String(s || '')); if (!x) return 0; var v = Number(x[1]) * 100 + Number(x[2]); return v - today > 600 ? v - 1200 : today - v > 600 ? v + 1200 : v; };
           var pickCol = function (a, b) { var da = md(tx[1][a]), db = md(tx[1][b]); return db && db <= today ? b : a; };
-          var cT = pickCol(2, 3), cP = pickCol(4, 5);
+          // the first check always goes into the first day's columns (C, E); the second ones are for "išsitaisė"
+          var cT = 2, cP = 4;
           var row = -1, free = -1;
           for (var i = 2; i < tx.length; i++) {
             var a = String(tx[i][0] || '').trim();
@@ -377,6 +378,40 @@
       return ctx.sync().then(function () { log('Keitimo planas: nuspalvinta ' + cells.length + ' langel.'); return { ok: true, n: cells.length }; });
     }).catch(function (e) { return { error: String(e && e.message || e) }; });
   }
+  // "Patikrinti ar išsitaisė" (end of the week): the rows of the newest week sheet of PPA_vilk / PPA_tral
+  function actsList() {
+    return Excel.run(function (ctx) {
+      var wss = ctx.workbook.worksheets;
+      wss.load('items/name,items/position');
+      return ctx.sync().then(function () {
+        var sh = wss.items.filter(function (w) { return /^\s*\d{4}\.\d{2}\.\d{2}/.test(w.name); }).sort(function (a, b) { return a.position - b.position; })[0];
+        if (!sh) return { error: 'no-sheet' };
+        var rg = sh.getRange('A1:F400');
+        rg.load('text');
+        var name = sh.name;
+        return ctx.sync().then(function () {
+          var tx = rg.text, d = /(\d{4})\.(\d{2})\.(\d{2})/.exec(name), rows = [];
+          for (var i = 2; i < tx.length; i++) {
+            var a = String(tx[i][0] || '').trim();
+            if (!a) continue;
+            rows.push({ row: i + 1, plate: a, driver: clean(tx[i][1]), c: String(tx[i][2] || '').trim(), d: String(tx[i][3] || '').trim(), e: String(tx[i][4] || '').trim(), f: String(tx[i][5] || '').trim() });
+          }
+          return { ok: true, sheet: name, week: d ? d[1] + '-' + d[2] + '-' + d[3] : '', days: [String(tx[1][2] || ''), String(tx[1][3] || '')], rows: rows };
+        });
+      });
+    }).catch(function (e) { return { error: String(e && e.message || e) }; });
+  }
+  // writes "+" / "-" into given cells of a sheet: { sheet, cells: [{ addr, value }] }
+  function actsSet(m) {
+    m = m || {};
+    var cells = (m.cells || []).filter(function (c) { return c && /^[C-F]\d{1,4}$/.test(c.addr) && (c.value === '+' || c.value === '-'); });
+    if (!m.sheet || !cells.length) return Promise.resolve({ ok: true, n: 0 });
+    return Excel.run(function (ctx) {
+      var sh = ctx.workbook.worksheets.getItem(m.sheet);
+      cells.forEach(function (c) { sh.getRange(c.addr).values = [[c.value]]; });
+      return ctx.sync().then(function () { log('Aktų lentelė ' + m.sheet + ': ' + cells.map(function (c) { return c.addr + ' ' + c.value; }).join(', ')); return { ok: true, n: cells.length }; });
+    }).catch(function (e) { return { error: String(e && e.message || e) }; });
+  }
   // thin black lines round the merged truck cells (B–E) and the rows of the block (F–H), as in hand-made blocks
   function edges(sh, bs, be) {
     var lines = function (rg, list) { list.forEach(function (k) { var b = rg.format.borders.getItem(k); b.style = 'Continuous'; b.weight = 'Thin'; b.color = '#000000'; }); };
@@ -403,10 +438,10 @@
   }
   window.addEventListener('message', function (e) {
     var d = e.data;
-    if (!d || (d.braja !== 'color' && d.braja !== 'append' && d.braja !== 'ping' && d.braja !== 'tidy' && d.braja !== 'block' && d.braja !== 'plan' && d.braja !== 'acts' && d.braja !== 'plan-list' && d.braja !== 'plan-set') || e.origin !== ALLOWED || !e.source) return;
+    if (!d || (d.braja !== 'color' && d.braja !== 'append' && d.braja !== 'ping' && d.braja !== 'tidy' && d.braja !== 'block' && d.braja !== 'plan' && d.braja !== 'acts' && d.braja !== 'plan-list' && d.braja !== 'plan-set' && d.braja !== 'acts-list' && d.braja !== 'acts-set') || e.origin !== ALLOWED || !e.source) return;
     var reply = function (result) { try { e.source.postMessage({ brajaReply: d.id, result: result }, ALLOWED); } catch (x) {} };
     // "ping": the extension checks that this (current) version is running before it asks for a new row
-    if (d.braja === 'ping') { reply({ ok: ready, v: 7, types: ['color', 'append', 'tidy', 'block', 'plan', 'acts', 'plan-list', 'plan-set'] }); return; }
+    if (d.braja === 'ping') { reply({ ok: ready, v: 8, types: ['color', 'append', 'tidy', 'block', 'plan', 'acts', 'plan-list', 'plan-set', 'acts-list', 'acts-set'] }); return; }
     if (!ready) { reply({ error: 'not-ready' }); return; }
     if (d.braja === 'append') { append(d.data).then(reply); return; }
     if (d.braja === 'tidy') { tidy(d.row).then(reply); return; }
@@ -415,6 +450,8 @@
     if (d.braja === 'acts') { acts(d.data).then(reply); return; }
     if (d.braja === 'plan-list') { planList().then(reply); return; }
     if (d.braja === 'plan-set') { planSet(d.data && d.data.cells).then(reply); return; }
+    if (d.braja === 'acts-list') { actsList().then(reply); return; }
+    if (d.braja === 'acts-set') { actsSet(d.data).then(reply); return; }
     color(d.rows, !!d.on).then(reply);
   });
   Office.onReady(function (info) {
