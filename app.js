@@ -298,7 +298,8 @@
           var R = row + 1, L = 'ABCDEF';
           if (isNew) sh.getRange('A' + R).values = [[String(m.plate).toUpperCase()]];
           if (m.driver && (isNew || !String(tx[row][1] || '').trim())) sh.getRange('B' + R).values = [[m.driver]];
-          var put = function (col, ok) { var c = sh.getRange(L[col] + R); c.values = [[ok ? '+' : '-']]; var st = ok ? GOOD : BAD; c.format.fill.color = st.fill; c.format.font.color = st.font; c.format.horizontalAlignment = 'Center'; };
+          // only the sign – the table colours "+" / "-" by itself (conditional formatting)
+          var put = function (col, ok) { sh.getRange(L[col] + R).values = [[ok ? '+' : '-']]; };
           put(cT, !!m.truckOk);
           if (m.noTrailer) { var p = sh.getRange(L[cP] + R); p.values = [['']]; p.format.fill.color = NONE; }
           else put(cP, !!m.trailerOk);
