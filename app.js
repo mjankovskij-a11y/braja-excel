@@ -62,7 +62,27 @@
       var sh = ctx.workbook.worksheets.getFirst();
       var used = sh.getRange('C1:H20000').getUsedRange(true);
       used.load('rowIndex,rowCount');
+      var lo = Math.max(2, bs - 80), col = null;
+      if (block) { col = sh.getRange('C' + lo + ':C' + (bs + 80)); col.load('values'); }
       return ctx.sync().then(function () {
+        if (!block) return;
+        // ServiceDesk reads a saved copy of the journal, so rows added a moment ago may be missing there:
+        // the block is found again in the live sheet (the row with this truck nearest to the given one, plus its merged cells)
+        var key = function (s) { return String(s || '').toUpperCase().replace(/[^A-Z0-9]/g, ''); };
+        var want = key(m.truck), r = 0;
+        col.values.forEach(function (v, i) { var x = lo + i; if (want && String(v[0] || '').split('>').map(key).indexOf(want) >= 0 && (!r || Math.abs(x - bs) < Math.abs(r - bs))) r = x; });
+        if (!r) return;
+        var ma = sh.getRange('C' + r).getMergedAreasOrNullObject();
+        ma.load('isNullObject');
+        return ctx.sync().then(function () {
+          if (ma.isNullObject) { bs = r; be = r; return; }
+          ma.areas.load('items/rowIndex,items/rowCount');
+          return ctx.sync().then(function () {
+            var a = ma.areas.items[0];
+            if (a) { bs = a.rowIndex + 1; be = a.rowIndex + a.rowCount; } else { bs = r; be = r; }
+          });
+        });
+      }).then(function () {
         var t = block ? be + 1 : used.rowIndex + used.rowCount + 1;
         var probes = [];
         if (block) {
