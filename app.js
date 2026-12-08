@@ -356,6 +356,9 @@
                 var from = firstPlate(parts[0]);
                 if (key(from).length < 5 || key(from) === key(truck)) from = plates.filter(function (p) { return key(p) !== key(truck); })[0] || '';
                 if (nameOk && from) here.push({ col: colL(c0 + cI), truck: from, driver: clean(G) });
+              } else if (G && /mokinys/i.test(J)) {
+                // a trainee ("Mokinys" in "perseda"): not checked – his cell goes grey and struck through
+                here.push({ col: colL(c0 + cI), truck: plates[plates.length - 1], driver: clean(G), mokinys: true });
               } else if (nameOk) {
                 here.push({ col: colL(c0 + cI), truck: plates[plates.length - 1], driver: clean(G) });
               }
@@ -380,7 +383,7 @@
     cells = (cells || []).filter(function (c) { return c && c.sheet && /^[A-Z]{1,3}\d{1,5}$/.test(c.addr) && /^#[0-9A-F]{6}$/i.test(c.color); });
     if (!cells.length) return Promise.resolve({ ok: true, n: 0 });
     return Excel.run(function (ctx) {
-      cells.forEach(function (c) { ctx.workbook.worksheets.getItem(c.sheet).getRange(c.addr).format.fill.color = c.color; });
+      cells.forEach(function (c) { var g = ctx.workbook.worksheets.getItem(c.sheet).getRange(c.addr); g.format.fill.color = c.color; if (c.strike) g.format.font.strikethrough = true; });
       return ctx.sync().then(function () { log('Keitimo planas: nuspalvinta ' + cells.length + ' langel.'); return { ok: true, n: cells.length }; });
     }).catch(function (e) { return { error: String(e && e.message || e) }; });
   }
