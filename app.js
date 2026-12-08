@@ -315,6 +315,9 @@
   // "Sutikrinti aktus" in ServiceDesk: every row of the newest VILK and TRAL sheets whose reception cell is not coloured yet.
   // The reception: "isvaziuoja" driver takes the truck in "masina" (after "A/B" – the last one, the first came back);
   // a change of trucks written in "perseda" ("NDV718 -> Ruziev Sokhibjon -> MFA495") – that driver, the last truck, that cell.
+  // notes in brackets ("( Is Marijampoles )", "(67442136)", "( ABC )") are left out of names and plates
+  var clean = function (s) { return String(s || '').replace(/\([^)]*\)?/g, ' ').replace(/\s+/g, ' ').trim(); };
+  var firstPlate = function (s) { return clean(s).split(/[\/,;\s]+/).filter(function (p) { return key(p).length >= 5; })[0] || ''; };
   var uncolored = function (c) { c = String(c || '').toUpperCase(); return !c || c === '#FFFFFF'; };
   function planList() {
     return Excel.run(function (ctx) {
@@ -339,15 +342,16 @@
             if (hr < 0 || cI < 0) return;
             for (var j = hr + 1; j < vals.length; j++) {
               var F = String(vals[j][cM] || '').trim(), G = String(vals[j][cI] || '').trim(), J = cJ >= 0 ? String(vals[j][cJ] || '').trim() : '';
-              var plates = F.split(/[\/,;\s]+/).filter(function (p) { return key(p).length >= 5; });
+              var plates = clean(F).split(/[\/,;\s]+/).filter(function (p) { return key(p).length >= 5; });
               if (!plates.length) continue;
               var job = null;
               if (plates.length > 1 && /->/.test(J)) {
                 var parts = J.split(/\s*->\s*/).map(function (x) { return x.trim(); }).filter(Boolean);
-                var truck = parts[parts.length - 1], drv = parts.slice(1, -1).join(' ');
+                // "NIL310 -> Remizau Aliaksei (67442136) -> NHH269 / ZY850 ( ABC )": NHH269 and Remizau Aliaksei
+                var truck = firstPlate(parts[parts.length - 1]), drv = clean(parts.slice(1, -1).join(' '));
                 if (key(truck).length >= 5 && drv) job = { col: colL(c0 + cJ), truck: truck, driver: drv };
               } else if (G && /[a-ząčęėįšųūž]/.test(G) && !/stabdomas|privezti|mokinys/i.test(G)) {
-                job = { col: colL(c0 + cI), truck: plates[plates.length - 1], driver: G };
+                job = { col: colL(c0 + cI), truck: plates[plates.length - 1], driver: clean(G) };
               }
               if (!job) continue;
               var R = r0 + j + 1, fl = sh.getRange(job.col + R).format.fill;
