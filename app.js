@@ -337,6 +337,42 @@
   var clean = function (s) { return String(s || '').replace(/\([^)]*\)?/g, ' ').replace(/\s+/g, ' ').trim(); };
   var firstPlate = function (s) { return clean(s).split(/[\/,;\s]+/).filter(function (p) { return key(p).length >= 5; })[0] || ''; };
   var uncolored = function (c) { c = String(c || '').toUpperCase(); return !c || c === '#FFFFFF'; };
+  // BETA (Servicedesk+ "Grįžusių mašinų patikrinimas"): rows of the newest VILK / TRAL week whose returning driver (grizta)
+  // or truck (masina) is not coloured yet – only read, nothing is changed
+  function retList() {
+    return Excel.run(function (ctx) {
+      var wss = ctx.workbook.worksheets;
+      wss.load('items/name,items/position');
+      return ctx.sync().then(function () {
+        var sheets = ['VILK', 'TRAL'].map(function (pre) {
+          var re = new RegExp('^' + pre + '\\s*\\d+$', 'i');
+          return wss.items.filter(function (w) { return re.test(String(w.name).trim()); }).sort(function (a, b) { return a.position - b.position; })[0];
+        }).filter(Boolean);
+        var used = sheets.map(function (w) { var u = w.getUsedRange(true); u.load('values,rowIndex,columnIndex'); return u; });
+        return ctx.sync().then(function () {
+          var jobs = [];
+          sheets.forEach(function (sh, s) {
+            var vals = used[s].values, r0 = used[s].rowIndex, c0 = used[s].columnIndex, hr = -1, cG = -1, cM = -1;
+            for (var i = 0; i < Math.min(vals.length, 10) && hr < 0; i++) { var row = vals[i].map(plain), at = row.indexOf('masina'); if (at >= 0) { hr = i; cM = at; cG = row.indexOf('grizta'); } }
+            if (hr < 0 || cG < 0) return;
+            for (var j = hr + 1; j < vals.length; j++) {
+              var E = clean(vals[j][cG]);
+              var plates = clean(vals[j][cM]).split(/[\/,;\s]+/).filter(function (p) { return key(p).length >= 5; });
+              if (!plates.length || !E || !/[a-ząčęėįšųūž]/i.test(E) || /stabdom|priv[eė]\w*\s+dokument|mokin|perve[zž]/i.test(E)) continue;
+              var R = r0 + j + 1, fe = sh.getRange(colL(c0 + cG) + R).format.fill, fm = sh.getRange(colL(c0 + cM) + R).format.fill;
+              fe.load('color'); fm.load('color');
+              jobs.push({ sheet: sh.name, row: R, kind: /^TRAL/i.test(sh.name) ? 'tral' : 'vilk', driver: E, truck: plates[0], plates: plates, fe: fe, fm: fm });
+            }
+          });
+          return ctx.sync().then(function () {
+            return { ok: true, jobs: jobs.filter(function (x) { return uncolored(x.fe.color) || uncolored(x.fm.color); }).map(function (x) {
+              return { sheet: x.sheet, row: x.row, kind: x.kind, driver: x.driver, truck: x.truck, plates: x.plates };
+            }) };
+          });
+        });
+      });
+    }).catch(function (e) { return { error: String(e && e.message || e) }; });
+  }
   function planList() {
     return Excel.run(function (ctx) {
       var wss = ctx.workbook.worksheets;
@@ -465,10 +501,10 @@
   }
   window.addEventListener('message', function (e) {
     var d = e.data;
-    if (!d || (d.braja !== 'color' && d.braja !== 'append' && d.braja !== 'ping' && d.braja !== 'tidy' && d.braja !== 'block' && d.braja !== 'plan' && d.braja !== 'acts' && d.braja !== 'plan-list' && d.braja !== 'plan-set' && d.braja !== 'acts-list' && d.braja !== 'acts-set') || e.origin !== ALLOWED || !e.source) return;
+    if (!d || (d.braja !== 'color' && d.braja !== 'append' && d.braja !== 'ping' && d.braja !== 'tidy' && d.braja !== 'block' && d.braja !== 'plan' && d.braja !== 'acts' && d.braja !== 'plan-list' && d.braja !== 'ret-list' && d.braja !== 'plan-set' && d.braja !== 'acts-list' && d.braja !== 'acts-set') || e.origin !== ALLOWED || !e.source) return;
     var reply = function (result) { try { e.source.postMessage({ brajaReply: d.id, result: result }, ALLOWED); } catch (x) {} };
     // "ping": the extension checks that this (current) version is running before it asks for a new row
-    if (d.braja === 'ping') { reply({ ok: ready, v: 8, types: ['color', 'append', 'tidy', 'block', 'plan', 'acts', 'plan-list', 'plan-set', 'acts-list', 'acts-set'] }); return; }
+    if (d.braja === 'ping') { reply({ ok: ready, v: 8, types: ['color', 'append', 'tidy', 'block', 'plan', 'acts', 'plan-list', 'plan-set', 'acts-list', 'acts-set', 'ret-list'] }); return; }
     if (!ready) { reply({ error: 'not-ready' }); return; }
     if (d.braja === 'append') { append(d.data).then(reply); return; }
     if (d.braja === 'tidy') { tidy(d.row).then(reply); return; }
@@ -476,6 +512,7 @@
     if (d.braja === 'plan') { plan(d.data).then(reply); return; }
     if (d.braja === 'acts') { acts(d.data).then(reply); return; }
     if (d.braja === 'plan-list') { planList().then(reply); return; }
+    if (d.braja === 'ret-list') { retList().then(reply); return; }
     if (d.braja === 'plan-set') { planSet(d.data && d.data.cells).then(reply); return; }
     if (d.braja === 'acts-list') { actsList().then(reply); return; }
     if (d.braja === 'acts-set') { actsSet(d.data).then(reply); return; }
