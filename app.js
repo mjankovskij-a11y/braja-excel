@@ -239,6 +239,9 @@
             if (hr < 0) continue;
             var hits = [];
             for (var j = hr + 1; j < vals.length; j++) if (String(vals[j][cM] || '').split(/[\/,;\s]+/).map(key).indexOf(tk) >= 0) hits.push(j);
+            // a driver who brings 2, 3 or 4 trucks: a truck not in "masina" is found by the driver's name and written into C
+            var extra = false;
+            if (!hits.length && who.length && cG >= 0) for (j = hr + 1; j < vals.length && !extra; j++) if (names(vals[j][cG]).some(function (n) { return who.some(function (w) { return sameName(n, w); }); })) { hits.push(j); extra = true; }
             if (!hits.length) continue;
             var pick = -1, k;
             // the row of this driver (he hands the truck over); otherwise the first row of the truck with a returning driver
@@ -249,6 +252,7 @@
             var tcol = cI;
             // a change of trucks ("MFA495/NDV718" + "NDV718 -> … -> MFA495"): the "perseda" cell instead of the leaving driver's
             if (/\//.test(String(vals[pick][cM] || '')) && cJ >= 0 && /->/.test(String(vals[pick][cJ] || ''))) tcol = cJ;
+            if (extra) tcol = -1;
             // what is coloured already (green / red row, green / blue leaving driver) is left as it is
             var bF = sh.getRange('B' + R).format.fill, tF = tcol >= 0 ? sh.getRange(colL(c0 + tcol) + R).format.fill : null;
             bF.load('color'); if (tF) tF.load('color');
@@ -257,11 +261,17 @@
               var setRow = bc !== PLAN_GREEN && bc !== PLAN_RED;
               // an empty cell (no driver written) is not coloured
               var setT = !!tF && String(vals[pick][tcol] || '').trim() !== '' && (m.trailerMissing || m.trailerOk) && tc !== PLAN_GREEN && tc !== PLAN_BLUE;
-              if (setRow) sh.getRange('B' + R + ':' + colL(c0 + cM) + R).format.fill.color = m.result === 'samata' ? PLAN_RED : PLAN_GREEN;
+              // an extra truck colours the row up to the driver (the "masina" cell belongs to the other truck)
+              if (setRow) sh.getRange('B' + R + ':' + colL(c0 + cM - (extra ? 1 : 0)) + R).format.fill.color = m.result === 'samata' ? PLAN_RED : PLAN_GREEN;
+              if (extra) {
+                var cIdx = 2 - c0, curC = cIdx >= 0 ? String(vals[pick][cIdx] || '').trim() : '';
+                var pl = String(m.truck || '').toUpperCase().replace(/\s+/g, '');
+                if (curC.split(/[\/,;\s]+/).map(key).indexOf(tk) < 0) sh.getRange('C' + R).values = [[curC ? curC + ', ' + pl : pl]];
+              }
               if (setT) tF.color = m.trailerMissing ? PLAN_BLUE : PLAN_GREEN;
               return ctx.sync().then(function () {
                 log('Keitimo planas ' + name + ', eilutė ' + R + ': ' + (setRow ? (m.result === 'samata' ? 'raudona' : 'žalia') : 'eilutė jau pažymėta') + (setT ? (m.trailerMissing ? ' + žydra' : ' + žalia') : ''));
-                return { ok: true, sheet: name, row: R, keptRow: !setRow, keptLeave: !!tF && (m.trailerMissing || m.trailerOk) && !setT };
+                return { ok: true, sheet: name, row: R, extraTruck: extra, keptRow: !setRow, keptLeave: !!tF && (m.trailerMissing || m.trailerOk) && !setT };
               });
             });
           }
