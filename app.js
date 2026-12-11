@@ -260,7 +260,10 @@
               var bc = String(bF.color || '').toUpperCase(), tc = tF ? String(tF.color || '').toUpperCase() : '';
               var setRow = bc !== PLAN_GREEN && bc !== PLAN_RED;
               // an empty cell (no driver written) is not coloured
-              var setT = !!tF && String(vals[pick][tcol] || '').trim() !== '' && (m.trailerMissing || m.trailerOk) && tc !== PLAN_GREEN && tc !== PLAN_BLUE;
+              // the leaving cell: only an uncoloured one with a driver in it (not "STABDOMAS …", "PRIVEZTI DOKUMENTUS", a trainee) –
+              // a cell coloured already (grey, green, blue…) is left as it is, and then nothing goes into PPA either (keptLeave)
+              var tTxt = String(vals[pick][tcol] || '').trim();
+              var setT = !!tF && tTxt !== '' && !/stabdom|priv[eė]\w*\s+dokument|mokin|perve[zž]/i.test(tTxt) && (m.trailerMissing || m.trailerOk) && uncolored(tc);
               // an extra truck colours the row up to the driver (the "masina" cell belongs to the other truck)
               if (setRow) sh.getRange('B' + R + ':' + colL(c0 + cM - (extra ? 1 : 0)) + R).format.fill.color = m.result === 'samata' ? PLAN_RED : PLAN_GREEN;
               if (extra) {
@@ -425,8 +428,8 @@
             }
           });
           return ctx.sync().then(function () {
-            // left out only what is decided already: green or blue, and a trainee already struck through
-            return { ok: true, rows: jobs.filter(function (x, i) { var k = String(probes[i].color || '').toUpperCase(); return x.mokinys ? fonts[i].strikethrough !== true : k !== PLAN_GREEN && k !== PLAN_BLUE; }) };
+            // left out what is decided already: a cell with any colour (green, blue, grey…), and a trainee already struck through
+            return { ok: true, rows: jobs.filter(function (x, i) { var k = String(probes[i].color || '').toUpperCase(); return x.mokinys ? fonts[i].strikethrough !== true : uncolored(k); }) };
           });
         });
       });
